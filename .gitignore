@@ -1,0 +1,3 @@
+secret_sync_*.log
+*.sh
+aws_secrets.json
