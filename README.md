@@ -6,21 +6,33 @@ This project synchronizes Kubernetes Secrets with AWS Secrets Manager.
 
 The script:
 
-* Reads Kubernetes secrets from a target namespace
-* Checks whether secrets already exist in AWS Secrets Manager
-* Creates missing secrets in AWS
-* Updates existing AWS secrets
-* Generates logs for all operations
-* Compares final synchronization results
-* Exports Kubernetes secret inventory to JSON
+* Reads all Kubernetes Secrets from the cluster
+* Filters Secrets by namespace
+* Ignores Secrets based on an exception list
+* Creates missing Secrets in AWS Secrets Manager
+* Updates existing Secrets in AWS Secrets Manager
+* Compares Kubernetes and AWS Secrets after synchronization
+* Generates detailed logs for auditing and troubleshooting
+
+The synchronization is based on the following naming structure:
+
+```
+<prefix>/<namespace>/<secret_name>
+```
+
+Example:
+
+```
+develop-envi/ns-test/my-secret
+```
 
 ---
 
 # Project Structure
 
-```text id="d7apyo"
+```
 .
-├── main_secrets_sync.py
+├── main.py
 ├── functions.py
 ├── secrets.json
 ├── secret_sync_YYYYMMDD_HHMMSS.log
@@ -31,239 +43,259 @@ The script:
 
 # Requirements
 
-## Python
+## Python Version
 
 * Python 3.9+
 
----
+## Python Libraries
 
-# Python Dependencies
-
-Install required libraries:
+Install the dependencies:
 
 ```
 pip install boto3
 ```
 
----
+## System Requirements
 
-# Required Tools
-
-The script requires:
+The following tools must be installed and configured:
 
 * kubectl
 * AWS CLI
 
 ---
 
-# AWS Authentication
+# Required Permissions
 
-Configure your AWS credentials:
+## Kubernetes Permissions
 
-```
-aws configure
-```
+The user/service account running the script must have permission to:
 
-Or using environment variables:
+* List namespaces
+* List secrets
+* Read secret values
 
-```
-export AWS_ACCESS_KEY_ID=YOUR_ACCESS_KEY
-export AWS_SECRET_ACCESS_KEY=YOUR_SECRET_KEY
-export AWS_DEFAULT_REGION=sa-east-1
-```
-
----
-
-# Kubernetes Authentication
-
-Your Kubernetes context must already be configured.
-
-Validate access:
+Example required actions:
 
 ```
-kubectl get namespaces
+get
+list
+watch
+```
+
+For:
+
+```
+namespaces
+secrets
 ```
 
 ---
 
-# Script Configuration
+## AWS Permissions
 
-Inside `main_secrets_sync.py`:
-
-```
-aws_region = "sa-east-1"
-kubernetes_namespace = "ns-secret-test"
-prefix = "production-gke-env"
-```
-
----
-
-# Configuration Variables
-
-| Variable             | Description                        |
-| -------------------- | ---------------------------------- |
-| aws_region           | AWS region                         |
-| kubernetes_namespace | Namespace to synchronize           |
-| prefix               | Prefix used in AWS Secrets Manager |
-
----
-
-# AWS Secret Naming Convention
-
-Secrets are created using this pattern:
-
-```
-<prefix>/<namespace>/<secret-name>
-```
-
-Example:
-
-```
-production-gke-env/ns-secret-test/backend-api
-```
-
----
-
-# Synchronization Flow
-
-## 1. Read AWS Secrets
-
-The script retrieves all AWS Secrets Manager secrets matching the configured prefix.
-
-Example:
-
-```
-production-gke-env/ns-secret-test/backend-api
-```
-
----
-
-## 2. Read Kubernetes Secrets
-
-The script retrieves:
-
-* all namespaces
-* all secrets from each namespace
-
-The results are exported to:
-
-```
-secrets.json
-```
-
----
-
-## 3. Filter Namespace
-
-Only secrets from the configured namespace are synchronized:
-
-```
-if namespace == kubernetes_namespace:
-```
-
----
-
-## 4. Retrieve Secret Values
-
-The script retrieves Kubernetes secret values and decodes them from base64.
-
-Kubernetes example:
-
-```
-data:
-  username: YWRtaW4=
-  password: MTIzNDU2
-```
-
-Decoded values:
+The AWS IAM identity must have permissions for:
 
 ```
 {
-  "username": "admin",
-  "password": "123456"
+  "Effect": "Allow",
+  "Action": [
+    "secretsmanager:ListSecrets",
+    "secretsmanager:GetSecretValue",
+    "secretsmanager:CreateSecret",
+    "secretsmanager:UpdateSecret"
+  ],
+  "Resource": "*"
 }
 ```
 
 ---
 
-## 5. Check AWS Secret Existence
+# Configuration
 
-The script checks whether the secret already exists in AWS:
+Edit the variables in `main.py`:
 
 ```
-if kubernetes_secret_name in aws_secrets_list:
+EXCEPTION_LIST = ["sh.helm.release."]
+aws_region = "sa-east-1"
+kubernetes_namespace = "ns-test"
+prefix = "develop-envi"
+```
+
+## Parameters
+
+| Variable               | Description                        |
+| ---------------------- | ---------------------------------- |
+| `EXCEPTION_LIST`       | Secrets that should be ignored     |
+| `aws_region`           | AWS region used by Secrets Manager |
+| `kubernetes_namespace` | Namespace to synchronize           |
+| `prefix`               | Prefix used in AWS Secret names    |
+
+---
+
+# How It Works
+
+## Step 1 - List AWS Secrets
+
+The script retrieves all AWS Secrets Manager secrets using pagination.
+
+Function:
+
+```
+get_aws_secrets_list()
 ```
 
 ---
 
-## 6. Update Existing Secret
+## Step 2 - List Kubernetes Secrets
 
-If the secret exists:
+The script:
 
-* the script updates the AWS secret
-* existing keys are updated
-* new keys are added
+1. Lists all namespaces
+2. Reads all Secrets from each namespace
+3. Stores them temporarily in `secrets.json`
 
----
+Function:
 
-## 7. Create Missing Secret
-
-If the secret does not exist:
-
-* the script creates the secret in AWS Secrets Manager
+```
+get_kubernetes_secrets()
+```
 
 ---
 
-## 8. Compare Final Lists
+## Step 3 - Filter Secrets
+
+The script ignores Secrets matching entries from:
+
+```
+EXCEPTION_LIST
+```
+
+Example:
+
+```
+sh.helm.release.
+```
+
+---
+
+## Step 4 - Read Secret Values
+
+The script:
+
+* Retrieves Secret data from Kubernetes
+* Decodes Base64 values
+* Converts the Secret into JSON format
+
+Function:
+
+```
+get_kubernetes_secret_values()
+```
+
+Example result:
+
+```
+{
+  "username": "admin",
+  "password": "mypassword"
+}
+```
+
+---
+
+## Step 5 - Synchronize with AWS
+
+### If the Secret already exists:
+
+```
+update_aws_secret()
+```
+
+The script:
+
+* Reads the current AWS Secret
+* Merges new values
+* Updates the Secret
+
+### If the Secret does not exist:
+
+```
+create_aws_secret()
+```
+
+The script creates a new Secret in AWS Secrets Manager.
+
+---
+
+## Step 6 - Compare Final Results
 
 The script compares:
 
-* AWS secrets
-* synchronized Kubernetes secrets
+* Secrets existing only in AWS
+* Secrets existing only in Kubernetes
 
-Outputs:
+Function:
 
-### AWS secrets missing on Kubernetes
-
-Secrets existing only in AWS.
-
-### Kubernetes secrets missing on AWS
-
-Secrets existing only in Kubernetes.
+```
+compare_lists()
+```
 
 ---
 
 # Logging
 
-The script uses Python logging.
+The script automatically generates timestamped log files:
 
-Logs are:
-
-* printed to console
-* saved to a timestamped log file
-
-Example log file:
+Example:
 
 ```
-secret_sync_20260519_200000.log
+secret_sync_20260521_104500.log
+```
+
+The logs include:
+
+* Created Secrets
+* Updated Secrets
+* Skipped Secrets
+* Errors
+* Missing Secrets
+
+---
+
+# Running the Script
+
+## Configure Kubernetes Access
+
+Example:
+
+```
+kubectl config current-context
 ```
 
 ---
 
-# Log Format
+## Configure AWS Credentials
+
+Example:
 
 ```
-2026-05-19 20:00:01,442 | INFO | Updating on AWS: production-gke-env/ns-secret-test/backend-api
+aws configure
+```
+
+Or use environment variables:
+
+```
+export AWS_ACCESS_KEY_ID=YOUR_KEY
+export AWS_SECRET_ACCESS_KEY=YOUR_SECRET
+export AWS_DEFAULT_REGION=sa-east-1
 ```
 
 ---
 
-# Example Execution
-
-Run the script:
+## Execute
 
 ```
-python main_secrets_sync.py
+python3 main.py
 ```
 
 ---
@@ -271,142 +303,102 @@ python main_secrets_sync.py
 # Example Output
 
 ```
-2026-05-19 20:00:00,001 | INFO | Settings:
-2026-05-19 20:00:00,002 | INFO | AWS REGION: sa-east-1
-2026-05-19 20:00:00,003 | INFO | KUBERNETES NAMESPACE: ns-secret-test
-2026-05-19 20:00:00,004 | INFO | PREFIX: production-gke-env
-2026-05-19 20:00:01,110 | INFO | Initializing the script...
-2026-05-19 20:00:03,522 | INFO | Updating on AWS: production-gke-env/ns-secret-test/backend-api
-2026-05-19 20:00:03,891 | INFO | [UPDATED] production-gke-env/ns-secret-test/backend-api
+[PROCESSING] my-secret
+>>> Updating secret on AWS Secret manager >>>
+[UPDATED] develop-envi/ns-test/my-secret
 ```
 
 ---
 
-# Required IAM Permissions
+# Security Considerations
 
-Example IAM policy:
-
-```
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Sid": "ListSecrets",
-      "Effect": "Allow",
-      "Action": [
-        "secretsmanager:ListSecrets"
-      ],
-      "Resource": "*"
-    },
-    {
-      "Sid": "ManageSecrets",
-      "Effect": "Allow",
-      "Action": [
-        "secretsmanager:GetSecretValue",
-        "secretsmanager:PutSecretValue",
-        "secretsmanager:DescribeSecret",
-        "secretsmanager:ListSecretVersionIds",
-        "secretsmanager:CreateSecret",
-        "secretsmanager:UpdateSecret"
-      ],
-      "Resource": [
-        "arn:aws:secretsmanager:sa-east-1:YOUR_ACCOUNT_ID:secret:production-gke-env*"
-      ]
-    }
-  ]
-}
-```
-
----
-
-# Available Functions
-
-## get_aws_secrets_list(prefix)
-
-Retrieve AWS secrets filtered by prefix.
-
----
-
-## get_kubernetes_secrets()
-
-Retrieve all Kubernetes secrets.
-
----
-
-## get_kubernetes_secret_values(secret_name, namespace)
-
-Retrieve and decode Kubernetes secret values.
-
----
-
-## get_kubernetes_secret_metadata(secret_name, namespace)
-
-Retrieve Kubernetes secret metadata.
-
----
-
-## create_aws_secret(secret_name, secret_values, region)
-
-Create a new AWS secret.
-
----
-
-## update_aws_secret(secret_name, secret_values, region)
-
-Update an existing AWS secret.
-
----
-
-## compare_lists(list1, list2)
-
-Compare two lists and return unique items.
-
----
-
-## configure_logging()
-
-Configure timestamped logging.
+* Kubernetes Secret values are decoded during processing
+* Avoid storing generated logs in insecure locations
+* Use least privilege permissions for AWS IAM
+* Restrict Kubernetes RBAC permissions
+* Protect local execution environments
 
 ---
 
 # Current Limitations
 
-* Synchronizes only one namespace
-* Does not delete orphan AWS secrets
-* Does not synchronize annotations or labels
-* Does not support parallel execution
-* Does not implement retry logic
+* Synchronization is one-way:
+
+  Kubernetes → AWS Secrets Manager
+
+* The script does not delete Secrets from AWS
+
+* The script processes all namespaces before filtering
+
+* Secret versions are not tracked
+
+* No parallel processing
 
 ---
 
-# Future Improvements
+# Suggested Improvements
 
-Possible future improvements:
+## Performance
 
-* Multi-namespace synchronization
-* Delete mode
+* Filter namespace directly in Kubernetes queries
+* Add multithreading
+* Reduce API calls
+
+## Security
+
+* Encrypt local files
+* Mask sensitive values in logs
+
+## Features
+
+* Bidirectional synchronization
+* Secret deletion support
 * Dry-run mode
-* Parallel processing
-* Structured JSON logs
+* YAML configuration file
+* Namespace include/exclude filters
 * Retry mechanism
-* Metrics export
-* Kubernetes watch mode
-* External Secrets Operator integration
+* Metrics and monitoring
 
 ---
 
-# Security Notes
+# Troubleshooting
 
-* Kubernetes secrets are decoded locally
-* Secret values are transferred to AWS Secrets Manager
-* Protect:
+## Kubernetes Access Error
 
-  * kubeconfig access
-  * AWS credentials
-  * log files
-  * generated JSON files
+Check:
+
+```
+kubectl get namespaces
+```
 
 ---
 
-# Author
-Essias Souza
+## AWS Authentication Error
+
+Check:
+
+```
+aws sts get-caller-identity
+```
+
+---
+
+## Verify Secrets
+
+### Kubernetes
+
+```
+kubectl get secrets -n ns-test
+```
+
+### AWS
+
+```
+aws secretsmanager list-secrets --region sa-east-1
+```
+
+---
+
+# License
+
+This project is provided as-is for educational and operational purposes.
