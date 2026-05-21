@@ -8,19 +8,26 @@ from functions import (
     get_kubernetes_secret_values,
     create_aws_secret,
     configure_logging,
-    update_aws_secret
+    update_aws_secret,
+    should_skip_secret
 )
 
+EXCEPTION_LIST = ["sh.helm.release."]
 aws_region = "sa-east-1"
-kubernetes_namespace = "ns-teste-secret"
-prefix = "gke-gringo-staging"
+kubernetes_namespace = "ns-test"
+prefix = "develop-envi"
 log_file = configure_logging()
 logging.info(f"Settings:")
 logging.info(f"AWS REGION: {aws_region}")
 logging.info(f"KUBERNETES NAMESPACE: {kubernetes_namespace}")
 logging.info(f"PREFIX: {prefix}")
 
+
+
 def main():
+    updated_count = 0
+    created_count = 0
+    exception_count = 0
     aws_secrets_list = get_aws_secrets_list(prefix)
     kubernetes_secrets = get_kubernetes_secrets()
 
@@ -35,6 +42,13 @@ def main():
         namespace = secret["namespace"]
         secret_name = secret["secret_name"]
 
+        if should_skip_secret(secret_name, EXCEPTION_LIST):
+            print(f"[SKIPPED] {secret_name}")
+            exception_count = exception_count + 1
+            continue
+
+        print(f"[PROCESSING] {secret_name}")
+
         logging.info(f"Checking if the namespace is the same from Kubernetes")
         logging.info(f"Namespace: {namespace} | Secret Name: {secret_name}")
         if namespace == kubernetes_namespace:
@@ -44,6 +58,7 @@ def main():
             )
 
             kubernetes_secret_values = (get_kubernetes_secret_values(secret_name, namespace))
+            # print(kubernetes_secret_values)
 
             logging.info(f"Checking if the secrets is on the AWS Secret Manager")
             if kubernetes_secret_name in aws_secrets_list:
@@ -56,6 +71,7 @@ def main():
                 try:
                     logging.info('Trying to update "{kubernetes_secret_name}" on the AWS Secret Manager')
                     update_aws_secret(kubernetes_secret_name, kubernetes_secret_values, aws_region)
+                    updated_count = updated_count + 1
 
                 except Exception as erro:
                     logging.error('Error while trying to update "{kubernetes_secret_name}" on the AWS Secret Manager')
@@ -71,7 +87,7 @@ def main():
                 try:
                     logging.info('Trying to CREATE "{kubernetes_secret_name}" on the AWS Secret Manager')
                     create_aws_secret(kubernetes_secret_name, kubernetes_secret_values, aws_region)
-
+                    created_count = created_count + 1
                 except Exception as erro:
                     logging.error('Error while trying to create "{kubernetes_secret_name}" on the AWS Secret Manager')
                     logging.error(erro)
@@ -90,6 +106,10 @@ def main():
         logging.info(">>> Kubernetes secrets missing on AWS:")
         for secret in synced_secret_list_uniq:
             logging.info(secret)
+
+    logging.info(f"Updated {updated_count} secrets.")
+    logging.info(f"Created {created_count} secrets.")
+    logging.info(f"Skipped {exception_count} secrets.")
 
 if __name__ == "__main__":
     main()

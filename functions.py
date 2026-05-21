@@ -183,9 +183,16 @@ def create_aws_secret(secret_name, secret_values, region):
         region_name=region
     )
 
+    # client.create_secret(
+    #     Name=secret_name,
+    #     SecretString=json.dumps(secret_values)
+    # )
     client.create_secret(
         Name=secret_name,
-        SecretString=json.dumps(secret_values)
+        SecretString=json.dumps(
+            secret_values,
+            ensure_ascii=False
+        )
     )
 
     print(f"[CREATED] {secret_name}")
@@ -210,9 +217,16 @@ def update_aws_secret(secret_name, secret_values, region):
     for key, value in secret_values.items():
         current_secret_values[key] = value
 
+    # client.update_secret(
+    #     SecretId=secret_name,
+    #     SecretString=json.dumps(current_secret_values)
+    # )
     client.update_secret(
         SecretId=secret_name,
-        SecretString=json.dumps(current_secret_values)
+        SecretString=json.dumps(
+            current_secret_values,
+            ensure_ascii=False
+        )
     )
 
     print(f"[UPDATED] {secret_name}")
@@ -226,3 +240,9 @@ def compare_lists(list1, list2):
     unique_list2 = [item for item in list2 if item not in list1]
 
     return unique_list1, unique_list2
+
+def should_skip_secret(secret_name, EXCEPTION_LIST):
+    return any(
+        exception in secret_name
+        for exception in EXCEPTION_LIST
+    )
