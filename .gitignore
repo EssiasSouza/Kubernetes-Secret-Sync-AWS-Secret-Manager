@@ -1,3 +1,4 @@
 secret_sync_*.log
 *.sh
-aws_secrets.json
+*ecrets.json
+secrets.json

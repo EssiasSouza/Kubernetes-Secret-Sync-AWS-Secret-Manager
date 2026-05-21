@@ -49,7 +49,7 @@ def get_aws_secrets_list(prefix):
     return secrets_list
 
 
-def get_kubernetes_secrets():
+def get_kubernetes_secrets(close_namespace):
     
     print(">>>>>> Getting Kubernetes secret list >>>>>>>")
     kubernetes_secrets = []
@@ -76,8 +76,7 @@ def get_kubernetes_secrets():
         for item in namespaces_json["items"]
     ]
 
-    for namespace in namespaces:
-
+    def getting_secrets(namespace):
         secrets_command = [
             "kubectl",
             "get",
@@ -99,13 +98,22 @@ def get_kubernetes_secrets():
 
         for secret in secrets_json.get("items", []):
 
-
             secret_name = secret["metadata"]["name"]
 
             kubernetes_secrets.append({
                 "namespace": namespace,
                 "secret_name": secret_name
             })
+    if close_namespace == "":
+
+        for namespace in namespaces:
+
+            getting_secrets(namespace)
+    
+    else:
+        getting_secrets(close_namespace)
+            
+            
 
     return kubernetes_secrets
 

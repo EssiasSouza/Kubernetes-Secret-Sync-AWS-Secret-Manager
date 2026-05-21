@@ -14,25 +14,25 @@ from functions import (
 
 EXCEPTION_LIST = ["sh.helm.release."]
 aws_region = "sa-east-1"
-kubernetes_namespace = "ns-test"
-prefix = "develop-envi"
+kubernetes_namespace = "ns-teste-secret"
+prefix = "gke-gringo-staging"
+close_namespace = "ns-teste-secret"
+
 log_file = configure_logging()
 logging.info(f"Settings:")
 logging.info(f"AWS REGION: {aws_region}")
 logging.info(f"KUBERNETES NAMESPACE: {kubernetes_namespace}")
 logging.info(f"PREFIX: {prefix}")
 
-
-
 def main():
     updated_count = 0
     created_count = 0
     exception_count = 0
     aws_secrets_list = get_aws_secrets_list(prefix)
-    kubernetes_secrets = get_kubernetes_secrets()
+    kubernetes_secrets = get_kubernetes_secrets(close_namespace)
 
     logging.info(f"Initializing the script...")
-    with open("secrets.json", "w", encoding="utf-8") as file:
+    with open("kubernetes_secrets.json", "w", encoding="utf-8") as file:
         json.dump(kubernetes_secrets, file, indent=4)
 
     synced_secret_list = []

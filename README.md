@@ -6,37 +6,32 @@ This project synchronizes Kubernetes Secrets with AWS Secrets Manager.
 
 The script:
 
-* Reads all Kubernetes Secrets from the cluster
-* Filters Secrets by namespace
-* Ignores Secrets based on an exception list
-* Creates missing Secrets in AWS Secrets Manager
-* Updates existing Secrets in AWS Secrets Manager
-* Compares Kubernetes and AWS Secrets after synchronization
-* Generates detailed logs for auditing and troubleshooting
+* Reads Kubernetes Secrets using `kubectl`
+* Retrieves existing secrets from AWS Secrets Manager
+* Creates missing secrets on AWS
+* Updates existing secrets on AWS
+* Compares both environments
+* Generates execution logs
+* Skips secrets based on exception rules
 
-The synchronization is based on the following naming structure:
+This solution is useful for:
 
-```
-<prefix>/<namespace>/<secret_name>
-```
-
-Example:
-
-```
-develop-envi/ns-test/my-secret
-```
+* Kubernetes backup strategies
+* Secret centralization
+* Disaster recovery
+* Multi-environment synchronization
+* Cloud migration scenarios
 
 ---
 
 # Project Structure
 
-```
+```text
 .
 ├── main.py
 ├── functions.py
 ├── secrets.json
-├── secret_sync_YYYYMMDD_HHMMSS.log
-└── README.md
+├── secret_sync_<timestamp>.log
 ```
 
 ---
@@ -49,353 +44,364 @@ develop-envi/ns-test/my-secret
 
 ## Python Libraries
 
-Install the dependencies:
+Install dependencies:
 
-```
+```bash
 pip install boto3
 ```
 
-## System Requirements
+---
+
+# Required Tools
 
 The following tools must be installed and configured:
 
-* kubectl
-* AWS CLI
+## Kubernetes CLI
 
----
-
-# Required Permissions
-
-## Kubernetes Permissions
-
-The user/service account running the script must have permission to:
-
-* List namespaces
-* List secrets
-* Read secret values
-
-Example required actions:
-
-```
-get
-list
-watch
+```bash
+kubectl
 ```
 
-For:
+Verify:
 
+```bash
+kubectl get namespaces
 ```
-namespaces
-secrets
+
+## AWS Credentials
+
+The script uses `boto3`, so AWS credentials must already be configured.
+
+Example:
+
+```bash
+aws configure
 ```
 
----
+Required permissions:
 
-## AWS Permissions
-
-The AWS IAM identity must have permissions for:
-
-```
-{
-  "Effect": "Allow",
-  "Action": [
-    "secretsmanager:ListSecrets",
-    "secretsmanager:GetSecretValue",
-    "secretsmanager:CreateSecret",
-    "secretsmanager:UpdateSecret"
-  ],
-  "Resource": "*"
-}
-```
+* `secretsmanager:ListSecrets`
+* `secretsmanager:GetSecretValue`
+* `secretsmanager:CreateSecret`
+* `secretsmanager:UpdateSecret`
 
 ---
 
 # Configuration
 
-Edit the variables in `main.py`:
+Edit the variables in `main.py`.
 
-```
-EXCEPTION_LIST = ["sh.helm.release."]
+## AWS Region
+
+```python
 aws_region = "sa-east-1"
-kubernetes_namespace = "ns-test"
-prefix = "develop-envi"
 ```
 
-## Parameters
+## Kubernetes Namespace
 
-| Variable               | Description                        |
-| ---------------------- | ---------------------------------- |
-| `EXCEPTION_LIST`       | Secrets that should be ignored     |
-| `aws_region`           | AWS region used by Secrets Manager |
-| `kubernetes_namespace` | Namespace to synchronize           |
-| `prefix`               | Prefix used in AWS Secret names    |
+Specific namespace:
+
+```python
+kubernetes_namespace = "ns-test"
+```
+
+## Prefix
+
+Used to organize secrets on AWS:
+
+```python
+prefix = "cluster-x"
+```
+
+Generated secret format:
+
+```text
+cluster-x/ns-test/my-secret
+```
+
+## Namespace Filter
+
+To scan all namespaces:
+
+```python
+close_namespace = ""
+```
+
+To scan only one namespace:
+
+```python
+close_namespace = "ns-test"
+```
+
+## Exception List
+
+Secrets containing these patterns will be ignored:
+
+```python
+EXCEPTION_LIST = ["sh.helm.release."]
+```
 
 ---
 
 # How It Works
 
-## Step 1 - List AWS Secrets
+## 1. Get AWS Secrets
 
-The script retrieves all AWS Secrets Manager secrets using pagination.
+The function:
 
-Function:
-
-```
+```python
 get_aws_secrets_list()
 ```
 
+Retrieves all AWS Secrets Manager secrets matching the configured prefix.
+
 ---
 
-## Step 2 - List Kubernetes Secrets
+## 2. Get Kubernetes Secrets
 
-The script:
+The function:
 
-1. Lists all namespaces
-2. Reads all Secrets from each namespace
-3. Stores them temporarily in `secrets.json`
-
-Function:
-
-```
+```python
 get_kubernetes_secrets()
 ```
 
----
+Uses:
 
-## Step 3 - Filter Secrets
-
-The script ignores Secrets matching entries from:
-
-```
-EXCEPTION_LIST
+```bash
+kubectl get secrets
 ```
 
-Example:
-
-```
-sh.helm.release.
-```
+to collect secrets from Kubernetes namespaces.
 
 ---
 
-## Step 4 - Read Secret Values
+## 3. Read Secret Values
 
-The script:
+The function:
 
-* Retrieves Secret data from Kubernetes
-* Decodes Base64 values
-* Converts the Secret into JSON format
-
-Function:
-
-```
+```python
 get_kubernetes_secret_values()
 ```
 
-Example result:
+* Reads Kubernetes Secret data
+* Decodes Base64 values
+* Converts them into a Python dictionary
 
-```
+Example:
+
+```json
 {
   "username": "admin",
-  "password": "mypassword"
+  "password": "123456"
 }
 ```
 
 ---
 
-## Step 5 - Synchronize with AWS
+# AWS Secret Creation
 
-### If the Secret already exists:
+If the secret does not exist in AWS:
 
-```
-update_aws_secret()
-```
-
-The script:
-
-* Reads the current AWS Secret
-* Merges new values
-* Updates the Secret
-
-### If the Secret does not exist:
-
-```
+```python
 create_aws_secret()
 ```
 
-The script creates a new Secret in AWS Secrets Manager.
+creates it automatically.
 
 ---
 
-## Step 6 - Compare Final Results
+# AWS Secret Update
 
-The script compares:
+If the secret already exists:
 
-* Secrets existing only in AWS
-* Secrets existing only in Kubernetes
-
-Function:
-
+```python
+update_aws_secret()
 ```
-compare_lists()
-```
+
+updates only the keys provided by Kubernetes.
+
+Existing keys are preserved.
 
 ---
 
 # Logging
 
-The script automatically generates timestamped log files:
+Logs are automatically generated with timestamps:
 
-Example:
-
-```
-secret_sync_20260521_104500.log
+```text
+secret_sync_20260521_103000.log
 ```
 
-The logs include:
+Log format:
 
-* Created Secrets
-* Updated Secrets
-* Skipped Secrets
+```text
+2026-05-21 10:30:00 | INFO | Starting Kubernetes Secret Sync
+```
+
+The script logs:
+
+* Created secrets
+* Updated secrets
+* Skipped secrets
+* Missing secrets
 * Errors
-* Missing Secrets
 
 ---
 
-# Running the Script
+# Output Files
 
-## Configure Kubernetes Access
+## secrets.json
+
+Stores discovered Kubernetes Secrets:
+
+```json
+[
+    {
+        "namespace": "ns-test",
+        "secret_name": "my-secret"
+    }
+]
+```
+
+---
+
+# Execution
+
+Run the script:
+
+```bash
+python main.py
+```
+
+---
+
+# Example Workflow
+
+## Kubernetes Secret
+
+```bash
+kubectl create secret generic app-secret \
+  --from-literal=username=admin \
+  --from-literal=password=123456 \
+  -n ns-test
+```
+
+## Generated AWS Secret
+
+```text
+cluster-x/ns-test/app-secret
+```
+
+---
+
+# Secret Comparison
+
+The function:
+
+```python
+compare_lists()
+```
+
+compares:
+
+* AWS Secrets
+* Kubernetes Secrets
+
+and identifies:
+
+* Secrets missing on Kubernetes
+* Secrets missing on AWS
+
+---
+
+# Metadata Support
+
+The function:
+
+```python
+get_kubernetes_secret_metadata()
+```
+
+collects:
+
+* Labels
+* Annotations
+* UID
+* Resource version
+* Creation timestamp
+* Secret type
+
+This can be useful for future auditing or advanced synchronization features.
+
+---
+
+# Skip Rules
+
+The function:
+
+```python
+should_skip_secret()
+```
+
+ignores secrets matching configured patterns.
 
 Example:
 
+```python
+EXCEPTION_LIST = ["sh.helm.release."]
 ```
-kubectl config current-context
+
+Useful to ignore:
+
+* Helm release secrets
+* Temporary secrets
+* Internal Kubernetes objects
+
+---
+
+# Example Log Output
+
+```text
+[PROCESSING] app-secret
+[UPDATED] cluster-x/ns-test/app-secret
+[SKIPPED] sh.helm.release.v1.test
 ```
 
 ---
 
-## Configure AWS Credentials
+# Security Recommendations
 
-Example:
-
-```
-aws configure
-```
-
-Or use environment variables:
-
-```
-export AWS_ACCESS_KEY_ID=YOUR_KEY
-export AWS_SECRET_ACCESS_KEY=YOUR_SECRET
-export AWS_DEFAULT_REGION=sa-east-1
-```
+* Use IAM Roles instead of static credentials whenever possible
+* Restrict AWS Secrets Manager permissions
+* Avoid exporting production secrets unnecessarily
+* Protect generated log files
+* Consider encrypting local outputs like `secrets.json`
 
 ---
 
-## Execute
+# Future Improvements
 
-```
-python3 main.py
-```
+Possible enhancements:
 
----
-
-# Example Output
-
-```
-[PROCESSING] my-secret
->>> Updating secret on AWS Secret manager >>>
-[UPDATED] develop-envi/ns-test/my-secret
-```
-
----
-
-# Security Considerations
-
-* Kubernetes Secret values are decoded during processing
-* Avoid storing generated logs in insecure locations
-* Use least privilege permissions for AWS IAM
-* Restrict Kubernetes RBAC permissions
-* Protect local execution environments
-
----
-
-# Current Limitations
-
-* Synchronization is one-way:
-
-  Kubernetes → AWS Secrets Manager
-
-* The script does not delete Secrets from AWS
-
-* The script processes all namespaces before filtering
-
-* Secret versions are not tracked
-
-* No parallel processing
-
----
-
-# Suggested Improvements
-
-## Performance
-
-* Filter namespace directly in Kubernetes queries
-* Add multithreading
-* Reduce API calls
-
-## Security
-
-* Encrypt local files
-* Mask sensitive values in logs
-
-## Features
-
-* Bidirectional synchronization
-* Secret deletion support
+* Delete secrets removed from Kubernetes
+* Multi-threaded synchronization
+* Secret versioning
 * Dry-run mode
-* YAML configuration file
 * Namespace include/exclude filters
-* Retry mechanism
-* Metrics and monitoring
+* Secret metadata synchronization
+* Support for External Secrets Operator
+* Automatic retry mechanism
+* Kubernetes in-cluster execution
 
 ---
 
-# Troubleshooting
+# Technologies Used
 
-## Kubernetes Access Error
-
-Check:
-
-```
-kubectl get namespaces
-```
-
----
-
-## AWS Authentication Error
-
-Check:
-
-```
-aws sts get-caller-identity
-```
-
----
-
-## Verify Secrets
-
-### Kubernetes
-
-```
-kubectl get secrets -n ns-test
-```
-
-### AWS
-
-```
-aws secretsmanager list-secrets --region sa-east-1
-```
+* Python
+* boto3
+* kubectl
+* AWS Secrets Manager
+* Kubernetes
 
 ---
 
