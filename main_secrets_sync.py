@@ -14,9 +14,9 @@ from functions import (
 
 EXCEPTION_LIST = ["sh.helm.release."]
 aws_region = "sa-east-1"
-kubernetes_namespace = "ns-teste-secret"
-prefix = "gke-gringo-staging"
-close_namespace = "ns-teste-secret"
+kubernetes_namespace = "ns-test"
+prefix = "cluster-x"
+close_namespace = "ns-test"
 
 log_file = configure_logging()
 logging.info(f"Settings:")

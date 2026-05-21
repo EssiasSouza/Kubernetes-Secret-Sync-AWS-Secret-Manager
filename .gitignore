@@ -1,4 +1,4 @@
 secret_sync_*.log
 *.sh
 *ecrets.json
-secrets.json
+__pycache__
